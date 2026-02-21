@@ -1,0 +1,7 @@
+{
+  "eslint.workingDirectories": [
+    "backend",
+    "HackathonMobile",
+    "web-app"
+  ]
+}
