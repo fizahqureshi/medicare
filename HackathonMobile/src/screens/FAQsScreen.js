@@ -122,7 +122,7 @@ const FAQsScreen = ({ navigation }) => {
         {
           id: '5-1',
           question: 'How do I add emergency contacts?',
-          answer: 'Go to Profile > Emergency Contacts, tap Add New, enter contact details, and save. Mark one as primary for quick access.',
+          answer: 'Go to Home > Health Tracking > Emergency Contacts, tap Add New, enter contact details, and save. Mark one as primary for quick access.',
         },
         {
           id: '5-2',

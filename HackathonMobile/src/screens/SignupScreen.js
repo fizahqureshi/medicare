@@ -58,7 +58,12 @@ function SignupScreen({ navigation }) {
 
       navigation.replace('Login');
     } catch (apiError) {
+      const isBackendReachabilityError =
+        apiError?.message?.toLowerCase?.().includes('unable to reach backend') ||
+        apiError?.message?.toLowerCase?.().includes('network error');
+
       const message =
+        (isBackendReachabilityError && 'Cannot connect to backend. Check server and device network settings.') ||
         apiError?.response?.data?.message ||
         apiError?.response?.data?.error ||
         apiError?.message ||

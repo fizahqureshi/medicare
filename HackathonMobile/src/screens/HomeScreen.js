@@ -2,6 +2,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import {
   View,
   Text,
+  Alert,
   TouchableOpacity,
   StyleSheet,
   ScrollView,
@@ -13,6 +14,7 @@ import LinearGradient from 'react-native-linear-gradient';
 import Ionicons from '@react-native-vector-icons/ionicons';
 import { useFocusEffect } from '@react-navigation/native';
 import { getWithApiFallback } from '../config/httpClient';
+import ScreenLoader from '../components/ScreenLoader';
 
 const { width } = Dimensions.get('window');
 
@@ -21,8 +23,10 @@ function HomeScreen({ navigation }) {
   const [upcomingAppointments, setUpcomingAppointments] = useState([]);
   const [criticalAlerts, setCriticalAlerts] = useState([]);
   const [refreshing, setRefreshing] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
+  const hasLoadedOnce = useRef(false);
 
   const loadDashboard = useCallback(async () => {
     try {
@@ -58,24 +62,42 @@ function HomeScreen({ navigation }) {
     }
   }, []);
 
+  const loadHomeData = useCallback(async ({ showLoader = false } = {}) => {
+    if (showLoader) {
+      setInitialLoading(true);
+    }
+
+    await Promise.allSettled([
+      loadDashboard(),
+      loadUpcomingAppointments(),
+      loadCriticalAlerts(),
+    ]);
+
+    if (showLoader) {
+      setInitialLoading(false);
+    }
+  }, [loadCriticalAlerts, loadDashboard, loadUpcomingAppointments]);
+
   useFocusEffect(
     useCallback(() => {
-      loadDashboard();
-      loadUpcomingAppointments();
-      loadCriticalAlerts();
+      loadHomeData({ showLoader: !hasLoadedOnce.current }).finally(() => {
+        hasLoadedOnce.current = true;
+      });
       Animated.timing(fadeAnim, {
         toValue: 1,
         duration: 450,
         useNativeDriver: true,
       }).start();
-    }, [fadeAnim, loadDashboard, loadUpcomingAppointments, loadCriticalAlerts])
+    }, [fadeAnim, loadHomeData])
   );
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadDashboard();
-    await loadUpcomingAppointments();
-    await loadCriticalAlerts();
+    await Promise.allSettled([
+      loadDashboard(),
+      loadUpcomingAppointments(),
+      loadCriticalAlerts(),
+    ]);
     setRefreshing(false);
   };
 
@@ -91,6 +113,87 @@ function HomeScreen({ navigation }) {
     minute: '2-digit',
     hour12: true,
   });
+
+  const healthMetrics = [
+    {
+      id: 'heart-rate',
+      label: 'Heart Rate',
+      value: '72',
+      unit: 'bpm',
+      icon: 'heart',
+      accentColor: '#EF4444',
+      iconBg: 'rgba(239, 68, 68, 0.12)',
+      detailText: 'Your resting heart rate is currently in a stable range.',
+      actionLabel: 'Open Alerts',
+      navigateTo: 'HealthAlerts',
+    },
+    {
+      id: 'blood-pressure',
+      label: 'Blood Pressure',
+      value: '120/80',
+      unit: 'mmHg',
+      icon: 'water',
+      accentColor: '#3B82F6',
+      iconBg: 'rgba(59, 130, 246, 0.12)',
+      detailText: 'Your blood pressure reading is within a healthy target for most adults.',
+      actionLabel: 'Open Alerts',
+      navigateTo: 'HealthAlerts',
+    },
+    {
+      id: 'steps',
+      label: 'Steps',
+      value: '8,450',
+      unit: 'today',
+      icon: 'footsteps',
+      accentColor: '#10B981',
+      iconBg: 'rgba(16, 185, 129, 0.12)',
+      detailText: 'Great progress today. Keep moving to achieve your daily activity goal.',
+      actionLabel: 'Open Checklist',
+      navigateTo: 'DailyChecklist',
+    },
+    {
+      id: 'sleep',
+      label: 'Sleep',
+      value: '7h 30m',
+      unit: 'last night',
+      icon: 'moon',
+      accentColor: '#8B5CF6',
+      iconBg: 'rgba(139, 92, 246, 0.12)',
+      detailText: 'You are close to the ideal sleep duration. Maintain a consistent sleep schedule.',
+      actionLabel: 'Track Habits',
+      navigateTo: 'DailyChecklist',
+    },
+  ];
+
+  const handleMetricPress = useCallback(
+    (metric) => {
+      const metricSummary = `${metric.value}${metric.unit ? ` ${metric.unit}` : ''}`;
+
+      Alert.alert(
+        metric.label,
+        `${metricSummary}\n\n${metric.detailText}`,
+        [
+          {
+            text: 'Close',
+            style: 'cancel',
+          },
+          {
+            text: metric.actionLabel,
+            onPress: () =>
+              navigation.navigate(metric.navigateTo, {
+                highlightedMetric: metric.label,
+              }),
+          },
+        ],
+        { cancelable: true }
+      );
+    },
+    [navigation]
+  );
+
+  if (initialLoading && !dashboard) {
+    return <ScreenLoader title="Loading Home" subtitle="Preparing your dashboard..." />;
+  }
 
   return (
     <View style={styles.container}>
@@ -142,8 +245,8 @@ function HomeScreen({ navigation }) {
                 <View style={styles.actionIcon}>
                   <Ionicons name="list" size={28} color="#10B981" />
                 </View>
-                <Text style={styles.actionCardTitle}>History</Text>
-                <Text style={styles.actionCardSubtitle}>Past visits</Text>
+                <Text style={styles.actionCardTitle}>My Visits</Text>
+                <Text style={styles.actionCardSubtitle}>Track all status</Text>
               </LinearGradient>
             </TouchableOpacity>
 
@@ -264,49 +367,26 @@ function HomeScreen({ navigation }) {
           <View style={styles.metricsSection}>
             <Text style={styles.sectionTitle}>Health Metrics</Text>
             <View style={styles.metricsGrid}>
-              <View style={styles.metricCardRed}>
-                <View style={styles.metricTop}>
-                  <View style={styles.metricIconBgRed}>
-                    <Ionicons name="heart" size={24} color="#EF4444" />
+              {healthMetrics.map((metric) => (
+                <TouchableOpacity
+                  key={metric.id}
+                  style={[styles.metricCard, { borderLeftColor: metric.accentColor }]}
+                  onPress={() => handleMetricPress(metric)}
+                  activeOpacity={0.85}
+                >
+                  <View style={styles.metricTop}>
+                    <View style={[styles.metricIconBg, { backgroundColor: metric.iconBg }]}>
+                      <Ionicons name={metric.icon} size={22} color={metric.accentColor} />
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color={metric.accentColor} />
                   </View>
-                  <Text style={styles.metricValue}>72</Text>
-                </View>
-                <Text style={styles.metricLabel}>Heart Rate</Text>
-                <Text style={styles.metricUnit}>bpm</Text>
-              </View>
-
-              <View style={styles.metricCardBlue}>
-                <View style={styles.metricTop}>
-                  <View style={styles.metricIconBgBlue}>
-                    <Ionicons name="water" size={24} color="#3B82F6" />
+                  <Text style={styles.metricValue}>{metric.value}</Text>
+                  <View style={styles.metricFooter}>
+                    <Text style={styles.metricLabel}>{metric.label}</Text>
+                    <Text style={styles.metricUnit}>{metric.unit}</Text>
                   </View>
-                  <Text style={styles.metricValue}>120/80</Text>
-                </View>
-                <Text style={styles.metricLabel}>Blood Pressure</Text>
-                <Text style={styles.metricUnit}>mmHg</Text>
-              </View>
-
-              <View style={styles.metricCardGreen}>
-                <View style={styles.metricTop}>
-                  <View style={styles.metricIconBgGreen}>
-                    <Ionicons name="footsteps" size={24} color="#10B981" />
-                  </View>
-                  <Text style={styles.metricValue}>8,450</Text>
-                </View>
-                <Text style={styles.metricLabel}>Steps</Text>
-                <Text style={styles.metricUnit}>today</Text>
-              </View>
-
-              <View style={styles.metricCardPurple}>
-                <View style={styles.metricTop}>
-                  <View style={styles.metricIconBgPurple}>
-                    <Ionicons name="moon" size={24} color="#8B5CF6" />
-                  </View>
-                  <Text style={styles.metricValue}>7h 30m</Text>
-                </View>
-                <Text style={styles.metricLabel}>Sleep</Text>
-                <Text style={styles.metricUnit}>last night</Text>
-              </View>
+                </TouchableOpacity>
+              ))}
             </View>
           </View>
 
@@ -349,6 +429,29 @@ function HomeScreen({ navigation }) {
           <View style={styles.trackingSection}>
             <Text style={styles.sectionTitle}>Health Tracking</Text>
             
+            {/* Emergency Contacts Widget */}
+            <TouchableOpacity
+              style={styles.trackingWidget}
+              onPress={() => navigation.navigate('EmergencyContact')}
+              activeOpacity={0.8}
+            >
+              <LinearGradient
+                colors={['#FEE2E2', '#FECACA']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.trackingWidgetGradient}
+              >
+                <View style={styles.trackingWidgetContent}>
+                  <Ionicons name="alert-circle" size={24} color="#B91C1C" />
+                  <View style={styles.trackingWidgetText}>
+                    <Text style={styles.trackingWidgetTitle}>Emergency Contacts</Text>
+                    <Text style={styles.trackingWidgetSubtitle}>Quick access to emergency numbers</Text>
+                  </View>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color="#B91C1C" />
+              </LinearGradient>
+            </TouchableOpacity>
+
             {/* AI Consult Widget */}
             <TouchableOpacity
               style={styles.trackingWidget}
@@ -392,29 +495,6 @@ function HomeScreen({ navigation }) {
                   </View>
                 </View>
                 <Ionicons name="chevron-forward" size={20} color="#DC2626" />
-              </LinearGradient>
-            </TouchableOpacity>
-
-            {/* Body Metrics Widget */}
-            <TouchableOpacity 
-              style={styles.trackingWidget}
-              onPress={() => navigation.navigate('BodyMetrics')}
-              activeOpacity={0.8}
-            >
-              <LinearGradient 
-                colors={['#DBEAFE', '#BFDBFE']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.trackingWidgetGradient}
-              >
-                <View style={styles.trackingWidgetContent}>
-                  <Ionicons name="barbell" size={24} color="#1E40AF" />
-                  <View style={styles.trackingWidgetText}>
-                    <Text style={styles.trackingWidgetTitle}>Body Metrics</Text>
-                    <Text style={styles.trackingWidgetSubtitle}>Weight & measurements</Text>
-                  </View>
-                </View>
-                <Ionicons name="chevron-forward" size={20} color="#1E40AF" />
               </LinearGradient>
             </TouchableOpacity>
 
@@ -864,7 +944,7 @@ const styles = StyleSheet.create({
   metricCard: {
     width: (width - 48) / 2,
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    borderRadius: 14,
     padding: 14,
     borderLeftWidth: 4,
     shadowColor: '#000',
@@ -872,6 +952,8 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.08,
     shadowRadius: 8,
     elevation: 3,
+    minHeight: 132,
+    justifyContent: 'space-between',
   },
   metricTop: {
     flexDirection: 'row',
@@ -886,107 +968,24 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  metricFooter: {
+    marginTop: 10,
+  },
   metricValue: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: '900',
     color: '#1B2B3F',
   },
   metricLabel: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
     color: '#1B2B3F',
     marginBottom: 2,
   },
   metricUnit: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
     color: '#6B7F95',
-  },
-
-  // Metric Cards by Color
-  metricCardRed: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 12,
-    borderLeftColor: '#EF4444',
-    borderLeftWidth: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 1,
-  },
-  metricCardBlue: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 12,
-    borderLeftColor: '#3B82F6',
-    borderLeftWidth: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 1,
-  },
-  metricCardGreen: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 12,
-    borderLeftColor: '#10B981',
-    borderLeftWidth: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 1,
-  },
-  metricCardPurple: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 12,
-    borderLeftColor: '#8B5CF6',
-    borderLeftWidth: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 1,
-  },
-  metricIconBgRed: {
-    width: 42,
-    height: 42,
-    borderRadius: 10,
-    backgroundColor: 'rgba(239, 68, 68, 0.1)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  metricIconBgBlue: {
-    width: 42,
-    height: 42,
-    borderRadius: 10,
-    backgroundColor: 'rgba(59, 130, 246, 0.1)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  metricIconBgGreen: {
-    width: 42,
-    height: 42,
-    borderRadius: 10,
-    backgroundColor: 'rgba(16, 185, 129, 0.1)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  metricIconBgPurple: {
-    width: 42,
-    height: 42,
-    borderRadius: 10,
-    backgroundColor: 'rgba(139, 92, 246, 0.1)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 8,
   },
 
   // All Appointments Section

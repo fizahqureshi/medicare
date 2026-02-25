@@ -12,6 +12,7 @@ import Ionicons from '@react-native-vector-icons/ionicons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import { getWithApiFallback, putWithApiFallback } from '../config/httpClient';
+import ScreenLoader from '../components/ScreenLoader';
 import { theme } from '../theme/theme';
 
 function ProfileScreen({ navigation }) {
@@ -19,6 +20,7 @@ function ProfileScreen({ navigation }) {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -40,6 +42,7 @@ function ProfileScreen({ navigation }) {
       setError(apiError?.response?.data?.message || 'Unable to load profile');
     } finally {
       setLoading(false);
+      setInitialLoading(false);
     }
   }, [navigation]);
 
@@ -68,6 +71,10 @@ function ProfileScreen({ navigation }) {
     await AsyncStorage.removeItem('token');
     navigation.replace('Login');
   };
+
+  if (initialLoading) {
+    return <ScreenLoader title="Loading Profile" subtitle="Fetching your profile details..." />;
+  }
 
   return (
     <View style={styles.container}>
@@ -117,21 +124,7 @@ function ProfileScreen({ navigation }) {
 
             {/* Menu Section */}
             <View style={styles.menuSection}>
-              <Text style={styles.menuTitle}>Health & Emergency</Text>
-              
-              <TouchableOpacity 
-                style={styles.menuItem}
-                onPress={() => navigation.navigate('EmergencyContact')}
-              >
-                <View style={styles.menuIconBg}>
-                  <Ionicons name="alert-circle" size={20} color="#EF4444" />
-                </View>
-                <View style={styles.menuItemContent}>
-                  <Text style={styles.menuItemText}>Emergency Contacts</Text>
-                  <Text style={styles.menuItemSubtext}>Manage emergency numbers</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={20} color="#6B7F95" />
-              </TouchableOpacity>
+              <Text style={styles.menuTitle}>Health</Text>
 
               <TouchableOpacity 
                 style={styles.menuItem}

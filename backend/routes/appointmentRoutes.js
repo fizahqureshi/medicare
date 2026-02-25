@@ -4,6 +4,7 @@ const router = express.Router();
 const protect = require("../middlewares/authMiddleware");
 const {
   bookAppointment,
+  getAppointments,
   getUpcomingAppointments,
   getAppointmentHistory,
   cancelAppointment,
@@ -13,6 +14,7 @@ const {
 } = require("../controllers/appointmentController");
 
 router.get("/doctors", getDoctors);
+router.get("/", protect, getAppointments);
 router.post("/book", protect, bookAppointment);
 router.get("/availability", protect, getDoctorAvailability);
 router.get("/upcoming", protect, getUpcomingAppointments);

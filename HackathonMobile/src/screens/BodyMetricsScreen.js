@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -15,12 +15,16 @@ import LinearGradient from 'react-native-linear-gradient';
 import Ionicons from '@react-native-vector-icons/ionicons';
 import { useFocusEffect } from '@react-navigation/native';
 import { getWithApiFallback, postWithApiFallback } from '../config/httpClient';
+import ScreenLoader from '../components/ScreenLoader';
 
 function BodyMetricsScreen({ navigation }) {
   const [latestMetrics, setLatestMetrics] = useState(null);
   const [metricsHistory, setMetricsHistory] = useState([]);
+  const [weightProgress, setWeightProgress] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [modalVisible, setModalVisible] = useState(false);
+  const [historySearch, setHistorySearch] = useState('');
   const [formData, setFormData] = useState({
     weight: '',
     height: '',
@@ -32,15 +36,76 @@ function BodyMetricsScreen({ navigation }) {
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
 
+  const sanitizeNumberInput = (value) => {
+    return value.replace(/[^0-9.]/g, '');
+  };
+
+  const toOptionalNumber = (value) => {
+    if (value === null || value === undefined) {
+      return null;
+    }
+
+    const trimmedValue = String(value).trim();
+    if (!trimmedValue) {
+      return null;
+    }
+
+    const parsedValue = Number(trimmedValue);
+    return Number.isFinite(parsedValue) ? parsedValue : null;
+  };
+
   const loadMetrics = useCallback(async () => {
     try {
-      const [latestRes, historyRes] = await Promise.all([
+      const [latestRes, historyRes, progressRes] = await Promise.allSettled([
         getWithApiFallback('/api/body-metrics/latest', { useAuth: true }),
         getWithApiFallback('/api/body-metrics/history?limit=10', { useAuth: true }),
+        getWithApiFallback('/api/body-metrics/progress?days=30', { useAuth: true }),
       ]);
-      
-      setLatestMetrics(latestRes?.data || null);
-      setMetricsHistory(historyRes?.data || []);
+
+      const rejectedResults = [latestRes, historyRes, progressRes].filter(
+        (result) => result.status === 'rejected'
+      );
+      const hasUnauthorized = rejectedResults.some(
+        (result) => result.reason?.response?.status === 401
+      );
+
+      if (hasUnauthorized) {
+        navigation.replace('Login');
+        return;
+      }
+
+      let historyFallback = [];
+
+      if (latestRes.status === 'fulfilled') {
+        const latestPayload = latestRes.value?.data;
+        setLatestMetrics(latestPayload?.data || latestPayload || null);
+      } else {
+        setLatestMetrics(null);
+      }
+
+      if (historyRes.status === 'fulfilled') {
+        const historyPayload = historyRes.value?.data;
+        const parsedHistory = Array.isArray(historyPayload)
+          ? historyPayload
+          : Array.isArray(historyPayload?.data)
+            ? historyPayload.data
+            : [];
+        historyFallback = parsedHistory;
+        setMetricsHistory(parsedHistory);
+      } else {
+        setMetricsHistory([]);
+      }
+
+      if (latestRes.status === 'rejected' && historyFallback.length > 0) {
+        setLatestMetrics(historyFallback[0]);
+      }
+
+      if (progressRes.status === 'fulfilled') {
+        const progressPayload = progressRes.value?.data;
+        setWeightProgress(progressPayload?.data || progressPayload || null);
+      } else {
+        setWeightProgress(null);
+      }
     } catch (apiError) {
       const status = apiError?.response?.status;
       if (status === 401) {
@@ -48,6 +113,8 @@ function BodyMetricsScreen({ navigation }) {
         return;
       }
       console.log('Error loading metrics');
+    } finally {
+      setInitialLoading(false);
     }
   }, [navigation]);
 
@@ -69,12 +136,14 @@ function BodyMetricsScreen({ navigation }) {
   };
 
   const validateForm = () => {
-    if (!formData.weight || isNaN(formData.weight)) {
+    const parsedWeight = Number(formData.weight);
+
+    if (!formData.weight || !Number.isFinite(parsedWeight)) {
       Alert.alert('Error', 'Please enter a valid weight');
       return false;
     }
-    const weight = parseFloat(formData.weight);
-    if (weight <= 0 || weight > 300) {
+
+    if (parsedWeight <= 0 || parsedWeight > 300) {
       Alert.alert('Error', 'Weight should be between 0-300 kg');
       return false;
     }
@@ -86,11 +155,11 @@ function BodyMetricsScreen({ navigation }) {
 
     try {
       const payload = {
-        weight: parseFloat(formData.weight),
-        height: formData.height ? parseFloat(formData.height) : null,
-        waist: formData.waist ? parseFloat(formData.waist) : null,
-        chest: formData.chest ? parseFloat(formData.chest) : null,
-        hips: formData.hips ? parseFloat(formData.hips) : null,
+        weight: Number(formData.weight),
+        height: toOptionalNumber(formData.height),
+        waist: toOptionalNumber(formData.waist),
+        chest: toOptionalNumber(formData.chest),
+        hips: toOptionalNumber(formData.hips),
         notes: formData.notes,
       };
 
@@ -107,7 +176,10 @@ function BodyMetricsScreen({ navigation }) {
       });
       await loadMetrics();
     } catch (apiError) {
-      Alert.alert('Error', apiError?.response?.data?.message || 'Unable to save metrics');
+      const backendMessage = apiError?.response?.data?.message;
+      const backendError = apiError?.response?.data?.error;
+      const fallbackMessage = apiError?.message || 'Unable to save metrics';
+      Alert.alert('Error', backendMessage || backendError || fallbackMessage);
     }
   };
 
@@ -126,6 +198,63 @@ function BodyMetricsScreen({ navigation }) {
       borderLeftWidth: 4,
     };
   };
+
+  const historyList = useMemo(() => {
+    if (!Array.isArray(metricsHistory)) {
+      return [];
+    }
+
+    const query = historySearch.trim().toLowerCase();
+    if (!query) {
+      return metricsHistory;
+    }
+
+    return metricsHistory.filter((metric) => {
+      const dateText = metric?.recordDate
+        ? new Date(metric.recordDate).toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+          })
+        : '';
+
+      const searchableText = `${metric?.weight || ''} ${metric?.bmi || ''} ${metric?.notes || ''} ${dateText}`.toLowerCase();
+      return searchableText.includes(query);
+    });
+  }, [historySearch, metricsHistory]);
+
+  const progressDirection = useMemo(() => {
+    const weightChange = Number(weightProgress?.weightChange || 0);
+
+    if (weightChange > 0) {
+      return { icon: 'trending-up', color: '#F59E0B', label: `+${weightChange.toFixed(1)} kg` };
+    }
+    if (weightChange < 0) {
+      return { icon: 'trending-down', color: '#10B981', label: `${weightChange.toFixed(1)} kg` };
+    }
+
+    return { icon: 'remove', color: '#6B7F95', label: '0.0 kg' };
+  }, [weightProgress]);
+
+  const hasAnyMetrics = useMemo(() => {
+    return Boolean(latestMetrics) || (Array.isArray(metricsHistory) && metricsHistory.length > 0);
+  }, [latestMetrics, metricsHistory]);
+
+  const displayMetrics = useMemo(() => {
+    if (latestMetrics) {
+      return latestMetrics;
+    }
+
+    if (Array.isArray(metricsHistory) && metricsHistory.length > 0) {
+      return metricsHistory[0];
+    }
+
+    return null;
+  }, [latestMetrics, metricsHistory]);
+
+  if (initialLoading) {
+    return <ScreenLoader title="Loading Metrics" subtitle="Preparing body metrics..." />;
+  }
 
   return (
     <View style={styles.container}>
@@ -159,47 +288,67 @@ function BodyMetricsScreen({ navigation }) {
           }
           showsVerticalScrollIndicator={false}
         >
-          {latestMetrics ? (
+          {hasAnyMetrics ? (
             <>
+              <View style={styles.progressSummaryRow}>
+                <View style={styles.summaryCard}>
+                  <Text style={styles.summaryLabel}>Current</Text>
+                  <Text style={styles.summaryValue}>{displayMetrics?.weight || '--'} kg</Text>
+                </View>
+                <View style={styles.summaryCard}>
+                  <Text style={styles.summaryLabel}>BMI</Text>
+                  <Text style={styles.summaryValue}>{displayMetrics?.bmi || '--'}</Text>
+                </View>
+                <View style={styles.summaryCardTrend}>
+                  <View style={styles.trendRow}>
+                    <Ionicons name={progressDirection.icon} size={16} color={progressDirection.color} />
+                    <Text style={[styles.summaryTrendValue, { color: progressDirection.color }]}>
+                      {progressDirection.label}
+                    </Text>
+                  </View>
+                  <Text style={styles.summaryLabel}>30 days</Text>
+                </View>
+              </View>
+
               {/* Latest Metrics Card */}
               <View style={styles.latestCard}>
                 <Text style={styles.sectionTitle}>Latest Recorded</Text>
                 <View style={styles.metricsGrid}>
                   <View style={styles.metricBox}>
                     <Ionicons name="barbell" size={24} color="#1B86D4" />
-                    <Text style={styles.metricValue}>{latestMetrics.weight}</Text>
+                    <Text style={styles.metricValue}>{displayMetrics?.weight}</Text>
                     <Text style={styles.metricLabel}>Weight (kg)</Text>
                   </View>
 
-                  {latestMetrics.height && (
+                  {displayMetrics?.height && (
                     <View style={styles.metricBox}>
                       <Ionicons name="resize" size={24} color="#10B981" />
-                      <Text style={styles.metricValue}>{latestMetrics.height}</Text>
+                      <Text style={styles.metricValue}>{displayMetrics.height}</Text>
                       <Text style={styles.metricLabel}>Height (cm)</Text>
                     </View>
                   )}
 
-                  {latestMetrics.bmi && (
-                    <View style={getBMIBoxStyle(latestMetrics.bmi)}>
-                      <Ionicons name="calculate" size={24} color={getBMICategory(latestMetrics.bmi).color} />
-                      <Text style={styles.metricValue}>{latestMetrics.bmi}</Text>
-                      <Text style={styles.metricLabel}>{getBMICategory(latestMetrics.bmi).category}</Text>
+                  {displayMetrics?.bmi && (
+                    <View style={getBMIBoxStyle(displayMetrics.bmi)}>
+                      <Ionicons name="calculate" size={24} color={getBMICategory(displayMetrics.bmi).color} />
+                      <Text style={styles.metricValue}>{displayMetrics.bmi}</Text>
+                      <Text style={styles.metricLabel}>{getBMICategory(displayMetrics.bmi).category}</Text>
                     </View>
                   )}
 
-                  {latestMetrics.waist && (
+                  {displayMetrics?.waist && (
                     <View style={styles.metricBox}>
                       <Ionicons name="ellipse" size={24} color="#F59E0B" />
-                      <Text style={styles.metricValue}>{latestMetrics.waist}</Text>
+                      <Text style={styles.metricValue}>{displayMetrics.waist}</Text>
                       <Text style={styles.metricLabel}>Waist (cm)</Text>
                     </View>
                   )}
                 </View>
 
-                {latestMetrics.notes && (
+                {displayMetrics?.notes && (
                   <View style={styles.notesBox}>
                     <Ionicons name="document-text" size={16} color="#6B7F95" />
-                    <Text style={styles.notesText}>{latestMetrics.notes}</Text>
+                    <Text style={styles.notesText}>{displayMetrics.notes}</Text>
                   </View>
                 )}
               </View>
@@ -207,8 +356,20 @@ function BodyMetricsScreen({ navigation }) {
               {/* History */}
               {metricsHistory.length > 1 && (
                 <View style={styles.section}>
-                  <Text style={styles.sectionTitle}>History</Text>
-                  {metricsHistory.map((metric, index) => (
+                  <View style={styles.historyHeader}>
+                    <Text style={styles.sectionTitle}>History</Text>
+                    <View style={styles.historySearchBox}>
+                      <Ionicons name="search" size={14} color="#6B7F95" />
+                      <TextInput
+                        style={styles.historySearchInput}
+                        placeholder="Search history"
+                        placeholderTextColor="#A0AEC0"
+                        value={historySearch}
+                        onChangeText={setHistorySearch}
+                      />
+                    </View>
+                  </View>
+                  {historyList.map((metric, index) => (
                     <View key={index} style={styles.historyCard}>
                       <View style={styles.historyDate}>
                         <Ionicons name="calendar" size={16} color="#1B86D4" />
@@ -223,9 +384,15 @@ function BodyMetricsScreen({ navigation }) {
                       <View style={styles.historyValues}>
                         <Text style={styles.historyValue}>⚖️ {metric.weight} kg</Text>
                         {metric.bmi && <Text style={styles.historyValue}>📊 BMI: {metric.bmi}</Text>}
+                        {metric.notes ? <Text style={styles.historyNote}>{metric.notes}</Text> : null}
                       </View>
                     </View>
                   ))}
+                  {historyList.length === 0 && (
+                    <View style={styles.noHistoryResult}>
+                      <Text style={styles.noHistoryResultText}>No history entries match your search.</Text>
+                    </View>
+                  )}
                 </View>
               )}
             </>
@@ -265,7 +432,7 @@ function BodyMetricsScreen({ navigation }) {
                   placeholder="e.g., 75.5"
                   placeholderTextColor="#A0AEC0"
                   value={formData.weight}
-                  onChangeText={(text) => setFormData({ ...formData, weight: text })}
+                  onChangeText={(text) => setFormData({ ...formData, weight: sanitizeNumberInput(text) })}
                   keyboardType="decimal-pad"
                 />
               </View>
@@ -277,7 +444,7 @@ function BodyMetricsScreen({ navigation }) {
                   placeholder="e.g., 175"
                   placeholderTextColor="#A0AEC0"
                   value={formData.height}
-                  onChangeText={(text) => setFormData({ ...formData, height: text })}
+                  onChangeText={(text) => setFormData({ ...formData, height: sanitizeNumberInput(text) })}
                   keyboardType="decimal-pad"
                 />
               </View>
@@ -289,7 +456,7 @@ function BodyMetricsScreen({ navigation }) {
                   placeholder="e.g., 85"
                   placeholderTextColor="#A0AEC0"
                   value={formData.waist}
-                  onChangeText={(text) => setFormData({ ...formData, waist: text })}
+                  onChangeText={(text) => setFormData({ ...formData, waist: sanitizeNumberInput(text) })}
                   keyboardType="decimal-pad"
                 />
               </View>
@@ -301,7 +468,7 @@ function BodyMetricsScreen({ navigation }) {
                   placeholder="e.g., 100"
                   placeholderTextColor="#A0AEC0"
                   value={formData.chest}
-                  onChangeText={(text) => setFormData({ ...formData, chest: text })}
+                  onChangeText={(text) => setFormData({ ...formData, chest: sanitizeNumberInput(text) })}
                   keyboardType="decimal-pad"
                 />
               </View>
@@ -313,7 +480,7 @@ function BodyMetricsScreen({ navigation }) {
                   placeholder="e.g., 95"
                   placeholderTextColor="#A0AEC0"
                   value={formData.hips}
-                  onChangeText={(text) => setFormData({ ...formData, hips: text })}
+                  onChangeText={(text) => setFormData({ ...formData, hips: sanitizeNumberInput(text) })}
                   keyboardType="decimal-pad"
                 />
               </View>
@@ -392,6 +559,50 @@ const styles = StyleSheet.create({
   section: {
     marginBottom: 24,
   },
+  progressSummaryRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 14,
+  },
+  summaryCard: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E8EEF5',
+  },
+  summaryCardTrend: {
+    flex: 1.2,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E8EEF5',
+  },
+  trendRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginBottom: 4,
+  },
+  summaryLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#6B7F95',
+  },
+  summaryValue: {
+    marginTop: 2,
+    fontSize: 16,
+    fontWeight: '900',
+    color: '#1B2B3F',
+  },
+  summaryTrendValue: {
+    fontSize: 14,
+    fontWeight: '900',
+  },
   sectionTitle: {
     fontSize: 18,
     fontWeight: '900',
@@ -442,6 +653,32 @@ const styles = StyleSheet.create({
     color: '#6B7F95',
     flex: 1,
   },
+  historyHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+    gap: 10,
+  },
+  historySearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E8EEF5',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    height: 34,
+    minWidth: 140,
+    gap: 4,
+  },
+  historySearchInput: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#1B2B3F',
+    paddingVertical: 0,
+  },
   historyCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 12,
@@ -467,13 +704,32 @@ const styles = StyleSheet.create({
     color: '#1B86D4',
   },
   historyValues: {
-    flexDirection: 'row',
-    gap: 12,
+    alignItems: 'flex-end',
   },
   historyValue: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
     color: '#1B2B3F',
+    marginBottom: 2,
+  },
+  historyNote: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#6B7F95',
+    maxWidth: 180,
+    textAlign: 'right',
+  },
+  noHistoryResult: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E8EEF5',
+  },
+  noHistoryResultText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#6B7F95',
   },
   emptyState: {
     justifyContent: 'center',

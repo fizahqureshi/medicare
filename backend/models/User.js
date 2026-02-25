@@ -1,10 +1,5 @@
 const mongoose = require("mongoose");
 
-/*
-  User schema for all apps:
-  banking, food, business etc
-*/
-
 const userSchema = new mongoose.Schema(
     {
         name: {
@@ -21,6 +16,18 @@ const userSchema = new mongoose.Schema(
             required: true
         },
         phone: {
+            type: String,
+            default: ""
+        },
+        age: {
+            type: Number,
+            default: null
+        },
+        bloodGroup: {
+            type: String,
+            default: ""
+        },
+        profileImage: {
             type: String,
             default: ""
         }

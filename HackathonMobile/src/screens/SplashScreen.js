@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Animated, Easing } from 'reac
 import LinearGradient from 'react-native-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Ionicons from '@react-native-vector-icons/ionicons';
+import { getWithApiFallback } from '../config/httpClient';
 import { theme } from '../theme/theme';
 
 function SplashScreen({ navigation }) {
@@ -12,6 +13,8 @@ function SplashScreen({ navigation }) {
   const [buttonsEnabled, setButtonsEnabled] = useState(false);
 
   useEffect(() => {
+    let isActive = true;
+
     Animated.parallel([
       Animated.timing(opacity, {
         toValue: 1,
@@ -33,28 +36,40 @@ function SplashScreen({ navigation }) {
     ]).start();
 
     // Enable buttons after animation completes
-    setTimeout(() => {
-      setButtonsEnabled(true);
+    const enableButtonsTimeout = setTimeout(() => {
+      if (isActive) {
+        setButtonsEnabled(true);
+      }
     }, 900);
 
-    // Check token to determine if already logged in
+    // Check token and validate session before auto-navigation
     const checkAuth = async () => {
       const token = await AsyncStorage.getItem('token');
       if (token) {
-        // Auto-navigate to Home after 5 seconds
-        setTimeout(() => {
-          navigation.replace('Home');
-        }, 5000);
+        try {
+          await getWithApiFallback('/api/user/profile', { useAuth: true });
+          if (isActive) {
+            navigation.replace('Home');
+          }
+        } catch (apiError) {
+          await AsyncStorage.removeItem('token');
+        }
       }
     };
 
     checkAuth();
+
+    return () => {
+      isActive = false;
+      clearTimeout(enableButtonsTimeout);
+    };
   }, [navigation, opacity, scale, translateY]);
 
   return (
     <View style={styles.container}>
-      {/* Light blue gradient background */}
       <LinearGradient colors={['#E8F4F8', '#D4E8F0']} style={styles.gradientBg} />
+      <View style={styles.topGlow} />
+      <View style={styles.bottomGlow} />
 
       <Animated.View
         style={[
@@ -65,36 +80,34 @@ function SplashScreen({ navigation }) {
           },
         ]}
       >
-        {/* Icon Circle */}
-        <View style={styles.iconCircle}>
-          <View style={styles.innerCircle}>
-            <Ionicons name="medkit" size={56} color={theme.colors.primary} />
-          </View>
-        </View>
+        <Text style={styles.brand}>CARESYNC</Text>
 
-        {/* Title */}
-        <Text style={styles.title}>Your Health,{'\n'}Simplified</Text>
+        <View style={styles.heroCard}>
+          <LinearGradient colors={['#1B86D4', '#0D5BA8']} style={styles.iconCircle}>
+            <Ionicons name="medkit" size={40} color="#FFFFFF" />
+          </LinearGradient>
 
-        {/* Subtitle */}
-        <Text style={styles.subtitle}>Manage appointments and track your health in one place</Text>
+          <Text style={styles.title}>Your Health,{"\n"}Simplified</Text>
 
-        {/* Buttons */}
-        <TouchableOpacity
-          style={[styles.primaryButton, !buttonsEnabled && styles.buttonDisabled]}
-          onPress={() => navigation.replace('Signup')}
-          disabled={!buttonsEnabled}
-        >
-          <Text style={styles.primaryButtonText}>Create Your Account</Text>
-        </TouchableOpacity>
+          <Text style={styles.subtitle}>Manage appointments and track your health in one place</Text>
 
-        <View style={styles.signInRow}>
-          <Text style={styles.signInText}>Already have an account?{' '}</Text>
-          <TouchableOpacity 
+          <TouchableOpacity
+            style={[styles.primaryButton, !buttonsEnabled && styles.buttonDisabled]}
+            onPress={() => navigation.replace('Signup')}
+            disabled={!buttonsEnabled}
+          >
+            <Text style={styles.primaryButtonText}>Create Your Account</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.secondaryButton, !buttonsEnabled && styles.buttonDisabled]}
             onPress={() => navigation.replace('Login')}
             disabled={!buttonsEnabled}
           >
-            <Text style={[styles.signInLink, !buttonsEnabled && styles.signInLinkDisabled]}>Sign In</Text>
+            <Text style={styles.secondaryButtonText}>Sign In</Text>
           </TouchableOpacity>
+
+          <Text style={styles.footerHint}>Secure access to records, reminders, and consultations</Text>
         </View>
       </Animated.View>
     </View>
@@ -104,11 +117,10 @@ function SplashScreen({ navigation }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#E8F4F8',
-    justifyContent: 'space-between',
+    backgroundColor: theme.colors.background,
+    justifyContent: 'center',
     alignItems: 'center',
-    paddingVertical: 60,
-    paddingHorizontal: 20,
+    paddingHorizontal: 22,
   },
   gradientBg: {
     position: 'absolute',
@@ -117,60 +129,91 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
   },
+  topGlow: {
+    position: 'absolute',
+    width: 280,
+    height: 280,
+    borderRadius: 140,
+    backgroundColor: 'rgba(27,134,212,0.14)',
+    top: -80,
+    right: -70,
+  },
+  bottomGlow: {
+    position: 'absolute',
+    width: 240,
+    height: 240,
+    borderRadius: 120,
+    backgroundColor: 'rgba(13,91,168,0.14)',
+    bottom: -90,
+    left: -70,
+  },
   content: {
-    flex: 1,
-    justifyContent: 'center',
+    width: '100%',
+    justifyContent: 'flex-end',
     alignItems: 'center',
-    paddingHorizontal: 20,
+    paddingBottom: 26,
+  },
+  brand: {
+    marginBottom: 18,
+    color: '#1B86D4',
+    fontSize: 13,
+    fontWeight: '800',
+    letterSpacing: 2.2,
+  },
+  heroCard: {
+    width: '100%',
+    backgroundColor: theme.colors.card,
+    borderRadius: theme.radius.xl,
+    paddingHorizontal: 24,
+    paddingVertical: 30,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.08,
+    shadowRadius: 22,
+    elevation: 8,
   },
   iconCircle: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: 'rgba(255, 255, 255, 0.6)',
+    width: 88,
+    height: 88,
+    borderRadius: 44,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 40,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
+    marginBottom: 24,
+    shadowColor: '#1B86D4',
+    shadowOffset: { width: 0, height: 7 },
+    shadowOpacity: 0.32,
+    shadowRadius: 14,
     elevation: 5,
   },
-  innerCircle: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
-    backgroundColor: '#FFFFFF',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
   title: {
-    fontSize: 32,
+    fontSize: 34,
     fontWeight: '900',
-    color: '#2C3A4B',
+    color: theme.colors.textPrimary,
     textAlign: 'center',
-    marginBottom: 12,
-    lineHeight: 40,
+    marginBottom: 10,
+    lineHeight: 42,
   },
   subtitle: {
-    fontSize: 15,
-    color: '#6B7F95',
+    fontSize: 14,
+    color: theme.colors.textSecondary,
     textAlign: 'center',
-    marginBottom: 36,
-    lineHeight: 22,
+    marginBottom: 28,
+    lineHeight: 21,
     fontWeight: '600',
-    maxWidth: 300,
+    maxWidth: 290,
   },
   primaryButton: {
     width: '100%',
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: theme.colors.primary,
+    height: 54,
+    borderRadius: theme.radius.lg,
+    backgroundColor: '#1B86D4',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 16,
-    shadowColor: theme.colors.primary,
+    marginBottom: 12,
+    shadowColor: '#1B86D4',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 8,
@@ -185,23 +228,29 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.4,
   },
-  signInRow: {
-    flexDirection: 'row',
+  secondaryButton: {
+    width: '100%',
+    height: 52,
+    borderRadius: theme.radius.lg,
+    borderWidth: 1.5,
+    borderColor: theme.colors.border,
+    backgroundColor: '#FFFFFF',
     justifyContent: 'center',
     alignItems: 'center',
+    marginBottom: 14,
   },
-  signInText: {
-    fontSize: 14,
-    color: '#6B7F95',
-    fontWeight: '600',
-  },
-  signInLink: {
-    fontSize: 14,
-    color: theme.colors.primary,
+  secondaryButtonText: {
+    fontSize: 15,
+    color: '#1B86D4',
     fontWeight: '800',
+    letterSpacing: 0.3,
   },
-  signInLinkDisabled: {
-    opacity: 0.5,
+  footerHint: {
+    fontSize: 12,
+    color: theme.colors.textSecondary,
+    fontWeight: '600',
+    textAlign: 'center',
+    lineHeight: 18,
   },
 });
 

@@ -23,6 +23,39 @@ const medicalRecordSchema = new mongoose.Schema(
       type: Date,
       default: Date.now,
     },
+    doctorId: {
+      type: String,
+      default: "",
+    },
+    doctorName: {
+      type: String,
+      default: "",
+    },
+    specialization: {
+      type: String,
+      default: "",
+    },
+    diagnosis: {
+      type: String,
+      default: "",
+    },
+    medicines: {
+      type: String,
+      default: "",
+    },
+    notes: {
+      type: String,
+      default: "",
+    },
+    recordType: {
+      type: String,
+      enum: ["Prescription", "Report", "Lab Test", "Vaccination"],
+      default: "Prescription",
+    },
+    visitDate: {
+      type: Date,
+      default: Date.now,
+    },
   },
   { timestamps: true }
 );

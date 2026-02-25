@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -15,13 +15,17 @@ import LinearGradient from 'react-native-linear-gradient';
 import Ionicons from '@react-native-vector-icons/ionicons';
 import { useFocusEffect } from '@react-navigation/native';
 import { getWithApiFallback, postWithApiFallback, putWithApiFallback, deleteWithApiFallback } from '../config/httpClient';
+import ScreenLoader from '../components/ScreenLoader';
 
 function MedicineScheduleScreen({ navigation }) {
   const [medicines, setMedicines] = useState([]);
   const [todaysMedicines, setTodaysMedicines] = useState([]);
   const [refreshing, setRefreshing] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [modalVisible, setModalVisible] = useState(false);
   const [editingMedicineId, setEditingMedicineId] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [listFilter, setListFilter] = useState('all');
   const [formData, setFormData] = useState({
     medicineName: '',
     dosage: '',
@@ -38,7 +42,13 @@ function MedicineScheduleScreen({ navigation }) {
   const loadMedicines = useCallback(async () => {
     try {
       const response = await getWithApiFallback('/api/medicines', { useAuth: true });
-      setMedicines(response?.data || []);
+      const payload = response?.data;
+      const parsedMedicines = Array.isArray(payload)
+        ? payload
+        : Array.isArray(payload?.data)
+          ? payload.data
+          : [];
+      setMedicines(parsedMedicines);
     } catch (apiError) {
       const status = apiError?.response?.status;
       if (status === 401) {
@@ -52,28 +62,37 @@ function MedicineScheduleScreen({ navigation }) {
   const loadTodaysMedicines = useCallback(async () => {
     try {
       const response = await getWithApiFallback('/api/medicines/today', { useAuth: true });
-      setTodaysMedicines(response?.data || []);
+      const payload = response?.data;
+      const parsedMedicines = Array.isArray(payload)
+        ? payload
+        : Array.isArray(payload?.data)
+          ? payload.data
+          : [];
+      setTodaysMedicines(parsedMedicines);
     } catch (apiError) {
       console.log('Could not load today medicines');
     }
   }, []);
 
+  const loadScheduleData = useCallback(async () => {
+    await Promise.allSettled([loadMedicines(), loadTodaysMedicines()]);
+    setInitialLoading(false);
+  }, [loadMedicines, loadTodaysMedicines]);
+
   useFocusEffect(
     useCallback(() => {
-      loadMedicines();
-      loadTodaysMedicines();
+      loadScheduleData();
       Animated.timing(fadeAnim, {
         toValue: 1,
         duration: 450,
         useNativeDriver: true,
       }).start();
-    }, [fadeAnim, loadMedicines, loadTodaysMedicines])
+    }, [fadeAnim, loadScheduleData])
   );
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadMedicines();
-    await loadTodaysMedicines();
+    await Promise.allSettled([loadMedicines(), loadTodaysMedicines()]);
     setRefreshing(false);
   };
 
@@ -89,6 +108,23 @@ function MedicineScheduleScreen({ navigation }) {
       endDate: '',
     });
     setSelectedTimes([]);
+    setModalVisible(true);
+  };
+
+  const openEditModal = (medicine) => {
+    setEditingMedicineId(medicine._id);
+    setFormData({
+      medicineName: medicine.medicineName || '',
+      dosage: medicine.dosage || '',
+      frequency: medicine.frequency || 'Once Daily',
+      times: Array.isArray(medicine.times) ? medicine.times : [],
+      reason: medicine.reason || '',
+      startDate: medicine.startDate
+        ? new Date(medicine.startDate).toISOString().split('T')[0]
+        : new Date().toISOString().split('T')[0],
+      endDate: medicine.endDate ? new Date(medicine.endDate).toISOString().split('T')[0] : '',
+    });
+    setSelectedTimes(Array.isArray(medicine.times) ? medicine.times : []);
     setModalVisible(true);
   };
 
@@ -129,6 +165,7 @@ function MedicineScheduleScreen({ navigation }) {
         Alert.alert('Success', 'Medicine added successfully');
       }
       setModalVisible(false);
+      setEditingMedicineId(null);
       await loadMedicines();
       await loadTodaysMedicines();
     } catch (apiError) {
@@ -150,6 +187,20 @@ function MedicineScheduleScreen({ navigation }) {
     }
   };
 
+  const handleMarkSkipped = async (medicineId) => {
+    try {
+      await putWithApiFallback(
+        `/api/medicines/${medicineId}/skipped`,
+        { date: new Date().toISOString() },
+        { useAuth: true }
+      );
+      Alert.alert('Updated', 'Medicine marked as skipped');
+      await loadTodaysMedicines();
+    } catch (apiError) {
+      Alert.alert('Error', 'Unable to mark medicine as skipped');
+    }
+  };
+
   const handleDeleteMedicine = (medicineId) => {
     Alert.alert(
       'Delete Medicine',
@@ -165,6 +216,7 @@ function MedicineScheduleScreen({ navigation }) {
               });
               Alert.alert('Success', 'Medicine deleted successfully');
               await loadMedicines();
+              await loadTodaysMedicines();
             } catch (apiError) {
               Alert.alert('Error', 'Unable to delete medicine');
             }
@@ -177,6 +229,43 @@ function MedicineScheduleScreen({ navigation }) {
 
   const frequencyOptions = ['Once Daily', 'Twice Daily', 'Thrice Daily', 'Four Times Daily', 'As Needed'];
   const timeOptions = ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00', '20:00', '22:00'];
+
+  const medicineStats = useMemo(() => {
+    const source = Array.isArray(medicines) ? medicines : [];
+    const total = source.length;
+    const active = source.filter((medicine) => medicine?.isActive !== false).length;
+    const dueToday = Array.isArray(todaysMedicines) ? todaysMedicines.length : 0;
+    return { total, active, dueToday };
+  }, [medicines, todaysMedicines]);
+
+  const filteredMedicines = useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+    const source = Array.isArray(medicines) ? medicines : [];
+
+    return source.filter((medicine) => {
+      if (listFilter === 'active' && medicine?.isActive === false) {
+        return false;
+      }
+
+      if (listFilter === 'inactive' && medicine?.isActive !== false) {
+        return false;
+      }
+
+      if (!normalizedQuery) {
+        return true;
+      }
+
+      const combined = `${medicine?.medicineName || ''} ${medicine?.dosage || ''} ${
+        medicine?.reason || ''
+      } ${medicine?.frequency || ''}`.toLowerCase();
+
+      return combined.includes(normalizedQuery);
+    });
+  }, [listFilter, medicines, searchQuery]);
+
+  if (initialLoading) {
+    return <ScreenLoader title="Loading Medicines" subtitle="Fetching your medicine schedule..." />;
+  }
 
   return (
     <View style={styles.container}>
@@ -210,6 +299,61 @@ function MedicineScheduleScreen({ navigation }) {
           }
           showsVerticalScrollIndicator={false}
         >
+          <View style={styles.statsRow}>
+            <View style={styles.statCard}>
+              <Text style={styles.statValue}>{medicineStats.total}</Text>
+              <Text style={styles.statLabel}>Total</Text>
+            </View>
+            <View style={styles.statCard}>
+              <Text style={styles.statValue}>{medicineStats.active}</Text>
+              <Text style={styles.statLabel}>Active</Text>
+            </View>
+            <View style={styles.statCardDue}>
+              <Text style={styles.statValueDue}>{medicineStats.dueToday}</Text>
+              <Text style={styles.statLabelDue}>Today</Text>
+            </View>
+          </View>
+
+          <View style={styles.toolsPanel}>
+            <View style={styles.searchBox}>
+              <Ionicons name="search" size={16} color="#6B7F95" />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Search medicine..."
+                placeholderTextColor="#A0AEC0"
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+              />
+            </View>
+
+            <View style={styles.filterRow}>
+              <TouchableOpacity
+                style={[styles.smallFilterBtn, listFilter === 'all' && styles.smallFilterBtnActive]}
+                onPress={() => setListFilter('all')}
+              >
+                <Text style={[styles.smallFilterText, listFilter === 'all' && styles.smallFilterTextActive]}>
+                  All
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.smallFilterBtn, listFilter === 'active' && styles.smallFilterBtnActive]}
+                onPress={() => setListFilter('active')}
+              >
+                <Text style={[styles.smallFilterText, listFilter === 'active' && styles.smallFilterTextActive]}>
+                  Active
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.smallFilterBtn, listFilter === 'inactive' && styles.smallFilterBtnActive]}
+                onPress={() => setListFilter('inactive')}
+              >
+                <Text style={[styles.smallFilterText, listFilter === 'inactive' && styles.smallFilterTextActive]}>
+                  Inactive
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
           {/* Today's Medicines */}
           {todaysMedicines.length > 0 && (
             <View style={styles.section}>
@@ -233,23 +377,32 @@ function MedicineScheduleScreen({ navigation }) {
                     </View>
                   </View>
 
-                  <TouchableOpacity
-                    style={styles.takenButton}
-                    onPress={() => handleMarkTaken(medicine._id)}
-                  >
-                    <Ionicons name="checkmark-circle" size={20} color="#10B981" />
-                    <Text style={styles.takenButtonText}>Mark as Taken</Text>
-                  </TouchableOpacity>
+                  <View style={styles.todayActionsRow}>
+                    <TouchableOpacity
+                      style={styles.takenButton}
+                      onPress={() => handleMarkTaken(medicine._id)}
+                    >
+                      <Ionicons name="checkmark-circle" size={18} color="#10B981" />
+                      <Text style={styles.takenButtonText}>Taken</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.skipButton}
+                      onPress={() => handleMarkSkipped(medicine._id)}
+                    >
+                      <Ionicons name="play-skip-forward" size={18} color="#D97706" />
+                      <Text style={styles.skipButtonText}>Skip</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
               ))}
             </View>
           )}
 
           {/* All Medicines */}
-          {medicines.length > 0 && (
+          {filteredMedicines.length > 0 && (
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>💊 All Medicines</Text>
-              {medicines.map((medicine) => (
+              {filteredMedicines.map((medicine) => (
                 <View key={medicine._id} style={styles.medicineListCard}>
                   <View style={styles.listCardHeader}>
                     <View>
@@ -257,8 +410,14 @@ function MedicineScheduleScreen({ navigation }) {
                       <Text style={styles.listMedicineSubtitle}>
                         {medicine.dosage} • {medicine.frequency}
                       </Text>
+                      <Text style={styles.listStatusText}>
+                        {medicine.isActive === false ? 'Inactive' : 'Active'}
+                      </Text>
                     </View>
                     <View style={styles.medicineActions}>
+                      <TouchableOpacity onPress={() => openEditModal(medicine)}>
+                        <Ionicons name="pencil" size={20} color="#1B86D4" />
+                      </TouchableOpacity>
                       <TouchableOpacity onPress={() => handleDeleteMedicine(medicine._id)}>
                         <Ionicons name="trash" size={20} color="#EF4444" />
                       </TouchableOpacity>
@@ -272,12 +431,16 @@ function MedicineScheduleScreen({ navigation }) {
             </View>
           )}
 
-          {medicines.length === 0 && (
+          {filteredMedicines.length === 0 && (
             <View style={styles.emptyState}>
               <Ionicons name="medical" size={64} color="#CBD5E1" />
-              <Text style={styles.emptyStateText}>No medicines added</Text>
+              <Text style={styles.emptyStateText}>
+                {medicines.length === 0 ? 'No medicines added' : 'No medicines found'}
+              </Text>
               <Text style={styles.emptyStateDescription}>
-                Add your medicines to get reminders
+                {medicines.length === 0
+                  ? 'Add your medicines to get reminders'
+                  : 'Try changing search or filter'}
               </Text>
             </View>
           )}
@@ -294,8 +457,13 @@ function MedicineScheduleScreen({ navigation }) {
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Add Medicine</Text>
-              <TouchableOpacity onPress={() => setModalVisible(false)}>
+              <Text style={styles.modalTitle}>{editingMedicineId ? 'Edit Medicine' : 'Add Medicine'}</Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setModalVisible(false);
+                  setEditingMedicineId(null);
+                }}
+              >
                 <Ionicons name="close" size={24} color="#1B2B3F" />
               </TouchableOpacity>
             </View>
@@ -398,7 +566,9 @@ function MedicineScheduleScreen({ navigation }) {
                   colors={['#1B86D4', '#0D5BA8']}
                   style={styles.saveButtonGradient}
                 >
-                  <Text style={styles.saveButtonText}>Add Medicine</Text>
+                  <Text style={styles.saveButtonText}>
+                    {editingMedicineId ? 'Update Medicine' : 'Add Medicine'}
+                  </Text>
                 </LinearGradient>
               </TouchableOpacity>
             </ScrollView>
@@ -439,6 +609,99 @@ const styles = StyleSheet.create({
   },
   section: {
     marginBottom: 24,
+  },
+  statsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 12,
+  },
+  statCard: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E8EEF5',
+  },
+  statCardDue: {
+    flex: 1,
+    backgroundColor: '#EEF1FF',
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#C7D2FE',
+  },
+  statValue: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: '#1B2B3F',
+  },
+  statLabel: {
+    marginTop: 2,
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#6B7F95',
+  },
+  statValueDue: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: '#1B86D4',
+  },
+  statLabelDue: {
+    marginTop: 2,
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1B86D4',
+  },
+  toolsPanel: {
+    marginBottom: 16,
+    gap: 10,
+  },
+  searchBox: {
+    height: 42,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E8EEF5',
+    paddingHorizontal: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#1B2B3F',
+    paddingVertical: 0,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  smallFilterBtn: {
+    flex: 1,
+    alignItems: 'center',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#F8FAFC',
+    paddingVertical: 8,
+  },
+  smallFilterBtnActive: {
+    borderColor: '#1B86D4',
+    backgroundColor: '#EEF1FF',
+  },
+  smallFilterText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#6B7F95',
+  },
+  smallFilterTextActive: {
+    color: '#1B86D4',
+    fontWeight: '900',
   },
   sectionTitle: {
     fontSize: 18,
@@ -497,6 +760,7 @@ const styles = StyleSheet.create({
     color: '#1B2B3F',
   },
   takenButton: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -509,6 +773,25 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
     color: '#10B981',
+  },
+  todayActionsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  skipButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FEF3C7',
+    borderRadius: 10,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  skipButtonText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#B45309',
   },
   medicineListCard: {
     backgroundColor: '#FFFFFF',
@@ -537,6 +820,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: '#6B7F95',
+  },
+  listStatusText: {
+    marginTop: 4,
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#1B86D4',
   },
   medicineReason: {
     fontSize: 12,

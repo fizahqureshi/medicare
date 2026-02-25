@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -15,6 +15,7 @@ import LinearGradient from 'react-native-linear-gradient';
 import Ionicons from '@react-native-vector-icons/ionicons';
 import { useFocusEffect } from '@react-navigation/native';
 import { getWithApiFallback, postWithApiFallback, putWithApiFallback, deleteWithApiFallback } from '../config/httpClient';
+import ScreenLoader from '../components/ScreenLoader';
 
 const ALERT_TYPES = [
   'HIGH_BLOOD_PRESSURE',
@@ -31,8 +32,11 @@ const SEVERITY_LEVELS = ['Critical', 'High', 'Medium', 'Low'];
 function HealthAlertsScreen({ navigation }) {
   const [allAlerts, setAllAlerts] = useState([]);
   const [refreshing, setRefreshing] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [createModalVisible, setCreateModalVisible] = useState(false);
   const [filterType, setFilterType] = useState('all'); // 'all', 'active', 'critical'
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortType, setSortType] = useState('newest'); // 'newest', 'severity'
   const [formData, setFormData] = useState({
     alertType: '',
     severity: '',
@@ -48,7 +52,13 @@ function HealthAlertsScreen({ navigation }) {
       const response = await getWithApiFallback('/api/health-alerts', {
         useAuth: true,
       });
-      setAllAlerts(response?.data || []);
+      const payload = response?.data;
+      const parsedAlerts = Array.isArray(payload)
+        ? payload
+        : Array.isArray(payload?.data)
+          ? payload.data
+          : [];
+      setAllAlerts(parsedAlerts);
     } catch (apiError) {
       const status = apiError?.response?.status;
       if (status === 401) {
@@ -56,6 +66,8 @@ function HealthAlertsScreen({ navigation }) {
         return;
       }
       Alert.alert('Error', 'Unable to load health alerts');
+    } finally {
+      setInitialLoading(false);
     }
   }, [navigation]);
 
@@ -163,11 +175,71 @@ function HealthAlertsScreen({ navigation }) {
     );
   };
 
-  const filteredAlerts = allAlerts.filter((alert) => {
-    if (filterType === 'active') return !alert.isResolved;
-    if (filterType === 'critical') return alert.severity === 'Critical' && !alert.isResolved;
-    return true;
-  });
+  const severityOrder = useMemo(
+    () => ({
+      Critical: 4,
+      High: 3,
+      Medium: 2,
+      Low: 1,
+    }),
+    []
+  );
+
+  const alertsSource = useMemo(() => (Array.isArray(allAlerts) ? allAlerts : []), [allAlerts]);
+
+  const alertStats = useMemo(() => {
+    const total = alertsSource.length;
+    const active = alertsSource.filter((alert) => !alert?.isResolved).length;
+    const critical = alertsSource.filter(
+      (alert) => alert?.severity === 'Critical' && !alert?.isResolved
+    ).length;
+    const resolved = alertsSource.filter((alert) => alert?.isResolved).length;
+
+    return { total, active, critical, resolved };
+  }, [alertsSource]);
+
+  const filteredAlerts = useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+
+    const filtered = alertsSource.filter((alert) => {
+      if (filterType === 'active' && alert?.isResolved) {
+        return false;
+      }
+
+      if (
+        filterType === 'critical' &&
+        !(alert?.severity === 'Critical' && !alert?.isResolved)
+      ) {
+        return false;
+      }
+
+      if (!normalizedQuery) {
+        return true;
+      }
+
+      const searchText = `${alert?.alertType || ''} ${alert?.description || ''} ${
+        alert?.severity || ''
+      }`
+        .toLowerCase()
+        .replace(/_/g, ' ');
+
+      return searchText.includes(normalizedQuery);
+    });
+
+    return filtered.sort((firstAlert, secondAlert) => {
+      if (sortType === 'severity') {
+        const severityDelta =
+          (severityOrder[secondAlert?.severity] || 0) -
+          (severityOrder[firstAlert?.severity] || 0);
+
+        if (severityDelta !== 0) {
+          return severityDelta;
+        }
+      }
+
+      return new Date(secondAlert?.createdAt || 0) - new Date(firstAlert?.createdAt || 0);
+    });
+  }, [alertsSource, filterType, searchQuery, severityOrder, sortType]);
 
   const getSeverityColor = (severity) => {
     switch (severity) {
@@ -198,6 +270,15 @@ function HealthAlertsScreen({ navigation }) {
         return 'help-circle';
     }
   };
+
+  if (initialLoading) {
+    return (
+      <ScreenLoader
+        title="Loading Alerts"
+        subtitle="Getting your health alerts..."
+      />
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -262,6 +343,48 @@ function HealthAlertsScreen({ navigation }) {
         </TouchableOpacity>
       </View>
 
+      <View style={styles.summaryRow}>
+        <View style={styles.summaryCard}>
+          <Text style={styles.summaryValue}>{alertStats.total}</Text>
+          <Text style={styles.summaryLabel}>Total</Text>
+        </View>
+        <View style={styles.summaryCard}>
+          <Text style={styles.summaryValue}>{alertStats.active}</Text>
+          <Text style={styles.summaryLabel}>Active</Text>
+        </View>
+        <View style={styles.summaryCardCritical}>
+          <Text style={styles.summaryValueCritical}>{alertStats.critical}</Text>
+          <Text style={styles.summaryLabelCritical}>Critical</Text>
+        </View>
+        <View style={styles.summaryCard}>
+          <Text style={styles.summaryValue}>{alertStats.resolved}</Text>
+          <Text style={styles.summaryLabel}>Resolved</Text>
+        </View>
+      </View>
+
+      <View style={styles.toolsRow}>
+        <View style={styles.searchBox}>
+          <Ionicons name="search" size={16} color="#6B7F95" />
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search alerts..."
+            placeholderTextColor="#A0AEC0"
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+          />
+        </View>
+
+        <TouchableOpacity
+          style={styles.sortButton}
+          onPress={() => setSortType((prevType) => (prevType === 'newest' ? 'severity' : 'newest'))}
+        >
+          <Ionicons name="swap-vertical" size={14} color="#1B86D4" />
+          <Text style={styles.sortButtonText}>
+            {sortType === 'newest' ? 'Newest' : 'Severity'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
       <Animated.View style={[styles.content, { opacity: fadeAnim }]}>
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -279,7 +402,9 @@ function HealthAlertsScreen({ navigation }) {
               <Ionicons name="checkmark-circle" size={64} color="#CBD5E1" />
               <Text style={styles.emptyStateText}>No alerts</Text>
               <Text style={styles.emptyStateDescription}>
-                You're all set! No health alerts to show.
+                {searchQuery.trim()
+                  ? 'No alerts match your search.'
+                  : "You're all set! No health alerts to show."}
               </Text>
             </View>
           ) : (
@@ -571,6 +696,96 @@ const styles = StyleSheet.create({
   },
   filterButtonTextActive: {
     color: '#FFFFFF',
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    paddingHorizontal: 16,
+    gap: 8,
+    marginTop: 10,
+    marginBottom: 10,
+  },
+  summaryCard: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E8EEF5',
+  },
+  summaryCardCritical: {
+    flex: 1,
+    backgroundColor: '#FFF1F2',
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  summaryValue: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: '#1B2B3F',
+  },
+  summaryLabel: {
+    marginTop: 2,
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#6B7F95',
+  },
+  summaryValueCritical: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: '#DC2626',
+  },
+  summaryLabelCritical: {
+    marginTop: 2,
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#B91C1C',
+  },
+  toolsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    marginBottom: 6,
+  },
+  searchBox: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E8EEF5',
+    paddingHorizontal: 10,
+    height: 42,
+    gap: 6,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#1B2B3F',
+    paddingVertical: 0,
+  },
+  sortButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 42,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 12,
+    gap: 6,
+  },
+  sortButtonText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#1B86D4',
   },
   content: {
     flex: 1,

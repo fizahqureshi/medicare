@@ -3,6 +3,17 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getApiBaseUrls } from './api';
 
 const REQUEST_TIMEOUT_MS = 8000;
+const FALLBACK_TIMEOUT_MS = 7000;
+
+let preferredBaseUrl = null;
+
+const prioritizeBaseUrls = (baseUrls) => {
+  if (!preferredBaseUrl || !baseUrls.includes(preferredBaseUrl)) {
+    return baseUrls;
+  }
+
+  return [preferredBaseUrl, ...baseUrls.filter((url) => url !== preferredBaseUrl)];
+};
 
 const getAuthHeader = async () => {
   const token = await AsyncStorage.getItem('token');
@@ -14,13 +25,16 @@ const getAuthHeader = async () => {
 };
 
 const requestWithApiFallback = async ({ method, path, payload, useAuth = false, headers = {} }) => {
-  const baseUrls = getApiBaseUrls();
+  const baseUrls = prioritizeBaseUrls(getApiBaseUrls());
   let lastNetworkError = null;
   const authHeader = useAuth ? await getAuthHeader() : {};
 
-  for (const baseUrl of baseUrls) {
+  for (let index = 0; index < baseUrls.length; index += 1) {
+    const baseUrl = baseUrls[index];
+    const timeout = index === 0 ? REQUEST_TIMEOUT_MS : FALLBACK_TIMEOUT_MS;
+
     try {
-      return await axios({
+      const response = await axios({
         method,
         url: `${baseUrl}${path}`,
         data: payload,
@@ -28,8 +42,10 @@ const requestWithApiFallback = async ({ method, path, payload, useAuth = false, 
           ...headers,
           ...authHeader,
         },
-        timeout: REQUEST_TIMEOUT_MS,
+        timeout,
       });
+      preferredBaseUrl = baseUrl;
+      return response;
     } catch (error) {
       if (error?.response) {
         throw error;

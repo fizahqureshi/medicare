@@ -7,6 +7,9 @@ const buildUserResponse = (user) => ({
   name: user.name,
   email: user.email,
   phone: user.phone || "",
+  age: user.age || null,
+  bloodGroup: user.bloodGroup || "",
+  profileImage: user.profileImage || "",
 });
 
 exports.getProfile = async (req, res) => {
@@ -25,7 +28,7 @@ exports.getProfile = async (req, res) => {
 
 exports.updateProfile = async (req, res) => {
   try {
-    const { name, phone } = req.body;
+    const { name, phone, age, bloodGroup, profileImage } = req.body;
 
     const user = await User.findById(req.userId);
     if (!user) {
@@ -34,6 +37,9 @@ exports.updateProfile = async (req, res) => {
 
     if (name !== undefined) user.name = name;
     if (phone !== undefined) user.phone = phone;
+    if (age !== undefined) user.age = age;
+    if (bloodGroup !== undefined) user.bloodGroup = bloodGroup;
+    if (profileImage !== undefined) user.profileImage = profileImage;
 
     await user.save();
 

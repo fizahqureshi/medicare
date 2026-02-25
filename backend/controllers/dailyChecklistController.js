@@ -1,8 +1,6 @@
 const DailyChecklist = require("../models/DailyChecklist");
 
-// ===============================
 // GET OR CREATE TODAY'S CHECKLIST
-// ===============================
 exports.getTodaysChecklist = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -34,10 +32,7 @@ exports.getTodaysChecklist = async (req, res) => {
     });
   }
 };
-
-// ===============================
 // UPDATE WATER INTAKE
-// ===============================
 exports.updateWaterIntake = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -83,10 +78,7 @@ exports.updateWaterIntake = async (req, res) => {
     });
   }
 };
-
-// ===============================
 // UPDATE EXERCISE
-// ===============================
 exports.updateExercise = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -129,10 +121,7 @@ exports.updateExercise = async (req, res) => {
     });
   }
 };
-
-// ===============================
 // UPDATE SLEEP
-// ===============================
 exports.updateSleep = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -175,10 +164,7 @@ exports.updateSleep = async (req, res) => {
     });
   }
 };
-
-// ===============================
 // UPDATE MEDICATION TAKEN
-// ===============================
 exports.updateMedicationStatus = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -221,10 +207,7 @@ exports.updateMedicationStatus = async (req, res) => {
     });
   }
 };
-
-// ===============================
 // UPDATE HEALTHY MEALS
-// ===============================
 exports.updateHealthyMeals = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -270,10 +253,7 @@ exports.updateHealthyMeals = async (req, res) => {
     });
   }
 };
-
-// ===============================
 // GET CHECKLIST HISTORY
-// ===============================
 exports.getChecklistHistory = async (req, res) => {
   try {
     const userId = req.user.id;

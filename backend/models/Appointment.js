@@ -2,31 +2,53 @@ const mongoose = require("mongoose");
 
 const appointmentSchema = new mongoose.Schema(
   {
-    user: {
+    patientId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
     },
-
-    doctorName: {
+    doctorId: {
       type: String,
       required: true,
     },
-
+    doctorName: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    specialization: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    experienceYears: {
+      type: Number,
+      default: 0,
+    },
+    profileImage: {
+      type: String,
+      default: "",
+      trim: true,
+    },
     date: {
       type: Date,
       required: true,
     },
-
     time: {
       type: String,
       required: true,
+      trim: true,
     },
-
+    problemDescription: {
+      type: String,
+      required: true,
+      trim: true,
+      maxlength: 500,
+    },
     status: {
       type: String,
-      enum: ["Pending", "Confirmed", "Completed", "Cancelled"],
-      default: "Confirmed",
+      enum: ["pending", "confirmed", "completed", "cancelled"],
+      default: "pending",
     },
   },
   { timestamps: true }

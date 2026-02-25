@@ -1,8 +1,7 @@
 const MedicineSchedule = require("../models/MedicineSchedule");
 
-// ===============================
 // ADD MEDICINE SCHEDULE
-// ===============================
+
 exports.addMedicineSchedule = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -46,9 +45,7 @@ exports.addMedicineSchedule = async (req, res) => {
   }
 };
 
-// ===============================
 // GET TODAY'S MEDICINES
-// ===============================
 exports.getTodaysMedicines = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -75,9 +72,7 @@ exports.getTodaysMedicines = async (req, res) => {
   }
 };
 
-// ===============================
 // GET ALL MEDICINE SCHEDULES
-// ===============================
 exports.getAllMedicines = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -99,10 +94,7 @@ exports.getAllMedicines = async (req, res) => {
     });
   }
 };
-
-// ===============================
 // MARK MEDICINE AS TAKEN
-// ===============================
 exports.markMedicineTaken = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -159,10 +151,7 @@ exports.markMedicineTaken = async (req, res) => {
     });
   }
 };
-
-// ===============================
 // MARK MEDICINE AS SKIPPED
-// ===============================
 exports.markMedicineSkipped = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -217,10 +206,7 @@ exports.markMedicineSkipped = async (req, res) => {
     });
   }
 };
-
-// ===============================
 // UPDATE MEDICINE SCHEDULE
-// ===============================
 exports.updateMedicineSchedule = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -261,9 +247,7 @@ exports.updateMedicineSchedule = async (req, res) => {
   }
 };
 
-// ===============================
 // DELETE MEDICINE SCHEDULE
-// ===============================
 exports.deleteMedicineSchedule = async (req, res) => {
   try {
     const userId = req.user.id;

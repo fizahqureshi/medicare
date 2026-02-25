@@ -1,8 +1,5 @@
 const EmergencyContact = require("../models/EmergencyContact");
-
-// ===============================
 // ADD EMERGENCY CONTACT
-// ===============================
 exports.addEmergencyContact = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -13,12 +10,10 @@ exports.addEmergencyContact = async (req, res) => {
         message: "Please provide name, relationship, and phone number",
       });
     }
-
-    // Validate phone format
-    const phoneRegex = /^[0-9]{10}$/;
+    const phoneRegex = /^[0-9]{11}$/;
     if (!phoneRegex.test(phone.replace(/\D/g, ""))) {
       return res.status(400).json({
-        message: "Please provide a valid 10-digit phone number",
+        message: "Please provide a valid 11-digit phone number",
       });
     }
 
@@ -54,9 +49,7 @@ exports.addEmergencyContact = async (req, res) => {
   }
 };
 
-// ===============================
 // GET ALL EMERGENCY CONTACTS
-// ===============================
 exports.getEmergencyContacts = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -79,9 +72,7 @@ exports.getEmergencyContacts = async (req, res) => {
   }
 };
 
-// ===============================
 // GET PRIMARY EMERGENCY CONTACT
-// ===============================
 exports.getPrimaryEmergencyContact = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -110,10 +101,7 @@ exports.getPrimaryEmergencyContact = async (req, res) => {
     });
   }
 };
-
-// ===============================
 // UPDATE EMERGENCY CONTACT
-// ===============================
 exports.updateEmergencyContact = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -130,13 +118,11 @@ exports.updateEmergencyContact = async (req, res) => {
         message: "Emergency contact not found",
       });
     }
-
-    // Validate phone if provided
     if (phone) {
-      const phoneRegex = /^[0-9]{10}$/;
+      const phoneRegex = /^[0-9]{11}$/;
       if (!phoneRegex.test(phone.replace(/\D/g, ""))) {
         return res.status(400).json({
-          message: "Please provide a valid 10-digit phone number",
+          message: "Please provide a valid 11-digit phone number",
         });
       }
       contact.phone = phone;
@@ -169,10 +155,7 @@ exports.updateEmergencyContact = async (req, res) => {
     });
   }
 };
-
-// ===============================
 // DELETE EMERGENCY CONTACT
-// ===============================
 exports.deleteEmergencyContact = async (req, res) => {
   try {
     const userId = req.user.id;

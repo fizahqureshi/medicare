@@ -4,7 +4,7 @@ const path = require("path");
 const fs = require("fs");
 
 const protect = require("../middlewares/authMiddleware");
-const { getRecords, uploadRecord } = require("../controllers/recordController");
+const { getRecords, uploadRecord, createRecord, deleteRecord } = require("../controllers/recordController");
 
 const router = express.Router();
 
@@ -26,5 +26,7 @@ const upload = multer({ storage });
 
 router.get("/", protect, getRecords);
 router.post("/upload", protect, upload.single("file"), uploadRecord);
+router.post("/", protect, upload.single("file"), createRecord);
+router.delete("/:id", protect, deleteRecord);
 
 module.exports = router;

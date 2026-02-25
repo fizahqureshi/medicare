@@ -1,9 +1,7 @@
 const HealthAlert = require("../models/HealthAlert");
 const EmergencyContact = require("../models/EmergencyContact");
 
-// ===============================
 // CREATE HEALTH ALERT
-// ===============================
 exports.createHealthAlert = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -56,9 +54,7 @@ exports.createHealthAlert = async (req, res) => {
   }
 };
 
-// ===============================
 // GET ALL ACTIVE HEALTH ALERTS
-// ===============================
 exports.getActiveHealthAlerts = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -81,9 +77,7 @@ exports.getActiveHealthAlerts = async (req, res) => {
   }
 };
 
-// ===============================
 // GET CRITICAL HEALTH ALERTS
-// ===============================
 exports.getCriticalHealthAlerts = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -106,10 +100,7 @@ exports.getCriticalHealthAlerts = async (req, res) => {
     });
   }
 };
-
-// ===============================
 // GET ALL HEALTH ALERTS
-// ===============================
 exports.getAllHealthAlerts = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -129,9 +120,7 @@ exports.getAllHealthAlerts = async (req, res) => {
   }
 };
 
-// ===============================
 // RESOLVE HEALTH ALERT
-// ===============================
 exports.resolveHealthAlert = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -164,10 +153,7 @@ exports.resolveHealthAlert = async (req, res) => {
     });
   }
 };
-
-// ===============================
 // DELETE HEALTH ALERT
-// ===============================
 exports.deleteHealthAlert = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -197,9 +183,7 @@ exports.deleteHealthAlert = async (req, res) => {
   }
 };
 
-// ===============================
 // GET EMERGENCY CONTACTS FOR ALERT NOTIFICATION
-// ===============================
 exports.getEmergencyContactsForAlert = async (req, res) => {
   try {
     const userId = req.user.id;

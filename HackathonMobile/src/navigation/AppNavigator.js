@@ -12,7 +12,6 @@ import ProfileScreen from '../screens/ProfileScreen';
 import EmergencyContactScreen from '../screens/EmergencyContactScreen';
 import HealthAlertsScreen from '../screens/HealthAlertsScreen';
 import MedicineScheduleScreen from '../screens/MedicineScheduleScreen';
-import BodyMetricsScreen from '../screens/BodyMetricsScreen';
 import DailyChecklistScreen from '../screens/DailyChecklistScreen';
 import FAQsScreen from '../screens/FAQsScreen';
 import AIConsultScreen from '../screens/AIConsultScreen';
@@ -25,7 +24,8 @@ function AppNavigator() {
       initialRouteName="Splash"
       screenOptions={{
         headerShown: false,
-        animation: 'fade_from_bottom',
+        animation: 'none',
+        freezeOnBlur: true,
       }}
     >
       <Stack.Screen name="Splash" component={SplashScreen} />
@@ -40,7 +40,6 @@ function AppNavigator() {
       <Stack.Screen name="EmergencyContact" component={EmergencyContactScreen} />
       <Stack.Screen name="HealthAlerts" component={HealthAlertsScreen} />
       <Stack.Screen name="MedicineSchedule" component={MedicineScheduleScreen} />
-      <Stack.Screen name="BodyMetrics" component={BodyMetricsScreen} />
       <Stack.Screen name="DailyChecklist" component={DailyChecklistScreen} />
       <Stack.Screen name="FAQs" component={FAQsScreen} />
       <Stack.Screen name="AIConsult" component={AIConsultScreen} />
